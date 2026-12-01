@@ -90,6 +90,7 @@ function startSimulation(cb){
   AGENTS.forEach((a,i)=>{
     let progress=0, working=false, task='';
     simTimers.push(setInterval(()=>{
+      if(state[i]&&state[i].manual) return; // sedang buat tugasan dari Bos
       if(!working && Math.random()<0.3){
         working=true; progress=0; task=a.tasks[Math.floor(Math.random()*a.tasks.length)];
         cb({agent:i,status:'working',task,progress});
@@ -162,8 +163,26 @@ async function connectHermes(){
 function sendTask(){
   const inp=document.getElementById('prompt'),p=inp.value.trim(),i=+document.getElementById('who').value;
   if(!p)return;
-  if(!hermes.on) return log('Sambung ke Hermes dulu untuk beri task sebenar');
-  inp.value=''; runHermes(i,p);
+  inp.value='';
+  selected=i; render();
+  document.getElementById('result').textContent=`${AGENTS[i].name} terima tugasan: "${p}"`;
+  if(hermes.on) runHermes(i,p); else runSimTask(i,p);
+}
+// Tanpa Hermes: agent tetap bekerja pada tugasan awak, tapi jawapan hanyalah simulasi.
+function runSimTask(i, prompt){
+  const a=AGENTS[i], s=state[i];
+  const short=prompt.length>28?prompt.slice(0,28)+'…':prompt;
+  s.manual=true; s.result='';
+  let p=0; onEvent({agent:i,status:'working',task:short,progress:0});
+  const t=setInterval(()=>{
+    p+=8+Math.random()*12;
+    if(p>=100){
+      clearInterval(t); s.manual=false;
+      s.result=`(Simulasi) ${a.name} dah siap: "${prompt}".\nSambung ke Hermes untuk jawapan sebenar daripada AI.`;
+      onEvent({agent:i,status:'idle',task:short,progress:100,done:true});
+      showResult(i);
+    } else onEvent({agent:i,status:'working',task:short,progress:p});
+  },700);
 }
 
 // ---- Keadaan ----
