@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Welcome to the Office</title>
+<style>
+  :root{--bg:#14161f;--panel:#1d2030;--ink:#e8e9f1;--mute:#8b8fa6;--line:#2c3047;--acc:#7c9cff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+  header{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  h1{margin:0;font-size:18px}
+  .sub{color:var(--mute);font-size:12px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:0 16px 16px}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  canvas{width:100%;image-rendering:pixelated;background:#262a3d;border:1px solid var(--line);border-radius:8px;display:block}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:520px;overflow:auto}
+  .agent{padding:8px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+  .agent:hover,.agent.sel{border-color:var(--acc);background:#232842}
+  .agent b{display:flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .task{color:var(--mute);font-size:12px;margin-top:2px}
+  .bar{height:4px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--acc)}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:12px 0 6px}
+  #log{font-size:12px;color:var(--mute)}
+  #log div{padding:2px 0}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Welcome to the Office 👀</h1><div class="sub">Pasukan AI awak, sedang bekerja (mod simulasi)</div></div>
+  <div class="sub" id="clock"></div>
+</header>
+<main>
+  <canvas id="c" width="480" height="300"></canvas>
+  <aside>
+    <h2 style="margin-top:0">Agents</h2>
+    <div id="list"></div>
+    <h2>Log</h2>
+    <div id="log"></div>
+  </aside>
+</main>
+<script>
+// ---- Config: tukar ke agent sebenar di sini (lihat adapter di bawah) ----
+const AGENTS = [
+  {name:"Aina",  role:"Researcher", color:"#ff7a90", tasks:["Cari data pesaing","Ringkas artikel","Semak sumber"]},
+  {name:"Hafiz", role:"Developer",  color:"#7cd6ff", tasks:["Tulis API","Betulkan bug #42","Review kod"]},
+  {name:"Mira",  role:"Designer",   color:"#ffd27c", tasks:["Lukis wireframe","Pilih palet warna","Siapkan ikon"]},
+  {name:"Zack",  role:"Writer",     color:"#9dff9d", tasks:["Draf blog post","Tulis caption","Edit newsletter"]},
+];
+const DESKS = [{x:60,y:70},{x:180,y:70},{x:300,y:70},{x:410,y:70}];
+const LOUNGE = {x:240,y:240};
+
+// ---- Adapter: gantikan dengan sambungan ke agent sebenar (contoh Hermes) ----
+// Mesti panggil onEvent({agent, status:'working'|'idle', task, progress}) bila ada kemas kini.
+function startSimulation(onEvent){
+  AGENTS.forEach((a,i)=>{
+    let progress=0, working=false;
+    setInterval(()=>{
+      if(!working && Math.random()<0.3){
+        working=true; progress=0;
+        a.task=a.tasks[Math.floor(Math.random()*a.tasks.length)];
+        onEvent({agent:i,status:'working',task:a.task,progress});
+      } else if(working){
+        progress+=10+Math.random()*15;
+        if(progress>=100){working=false;onEvent({agent:i,status:'idle',task:a.task,progress:100,done:true});}
+        else onEvent({agent:i,status:'working',task:a.task,progress});
+      }
+    },1500+i*300);
+  });
+}
+
+const state = AGENTS.map((a,i)=>({...a,status:'idle',progress:0,task:"Rehat",
+  x:LOUNGE.x+(i-1.5)*30,y:LOUNGE.y,tx:LOUNGE.x+(i-1.5)*30,ty:LOUNGE.y,t:0}));
+let selected=null;
+
+function onEvent(e){
+  const s=state[e.agent];
+  s.status=e.status; s.task=e.task; s.progress=e.progress;
+  if(e.status==='working'){s.tx=DESKS[e.agent].x;s.ty=DESKS[e.agent].y+22;}
+  else {s.tx=LOUNGE.x+(e.agent-1.5)*30;s.ty=LOUNGE.y;}
+  if(e.status==='working'&&e.progress===0) log(`${s.name} mula: ${s.task}`);
+  if(e.done) log(`${s.name} siap: ${s.task} ✔`);
+  render();
+}
+function log(m){
+  const l=document.getElementById('log'),d=document.createElement('div');
+  d.textContent=new Date().toLocaleTimeString()+'  '+m;l.prepend(d);
+  while(l.children.length>30)l.lastChild.remove();
+}
+function render(){
+  document.getElementById('list').innerHTML=state.map((s,i)=>`
+    <div class="agent ${selected===i?'sel':''}" onclick="selected=${i};render()">
+      <b><span class="dot" style="background:${s.color}"></span>${s.name}
+        <span class="sub">· ${s.role} · ${s.status==='working'?'bekerja':'rehat'}</span></b>
+      <div class="task">${s.task}</div>
+      <div class="bar"><i style="width:${s.status==='working'?s.progress:0}%"></i></div>
+    </div>`).join('');
+}
+
+// ---- Lukisan pixel-art ----
+const c=document.getElementById('c'),g=c.getContext('2d');
+g.imageSmoothingEnabled=false;
+function rect(x,y,w,h,col){g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,h);}
+function draw(time){
+  rect(0,0,480,300,'#262a3d');
+  for(let y=0;y<300;y+=20)for(let x=(y/20%2)*20;x<480;x+=40)rect(x,y,20,20,'#2a2f45'); // lantai
+  rect(0,0,480,40,'#1b1e2e'); // dinding
+  rect(150,6,60,26,'#7c9cff'); rect(153,9,54,20,'#101322'); // papan
+  // desk
+  DESKS.forEach((d,i)=>{
+    rect(d.x-24,d.y,48,16,'#6b4f3a');rect(d.x-24,d.y+16,4,10,'#4a3727');rect(d.x+20,d.y+16,4,10,'#4a3727');
+    rect(d.x-10,d.y-14,20,14,'#111');rect(d.x-8,d.y-12,16,10,state[i].status==='working'?'#7cffb0':'#1c2a3a');
+  });
+  // lounge sofa
+  rect(190,255,100,18,'#4b3f72');rect(190,248,100,8,'#5c4e8a');
+  // agents
+  state.forEach((s,i)=>{
+    s.x+=(s.tx-s.x)*0.05; s.y+=(s.ty-s.y)*0.05;
+    const moving=Math.hypot(s.tx-s.x,s.ty-s.y)>2;
+    const bob=moving?Math.sin(time/80+i)*2:(s.status==='working'?Math.sin(time/200+i):0);
+    const x=s.x,y=s.y+bob;
+    rect(x-6,y-6,12,12,s.color);                 // badan
+    rect(x-5,y-16,10,10,'#f1d3b3');              // kepala
+    rect(x-3,y-13,2,2,'#222');rect(x+1,y-13,2,2,'#222'); // mata
+    rect(x-5,y+6,4,5,'#333');rect(x+1,y+6,4,5,'#333');   // kaki
+    if(selected===i){g.strokeStyle='#fff';g.strokeRect(x-9,y-19,18,32);}
+    g.fillStyle='#e8e9f1';g.font='9px monospace';g.textAlign='center';g.fillText(s.name,x,y+22);
+    if(s.status==='working'){ // gelembung task
+      const t=s.task,w=g.measureText(t).width+8;
+      rect(x-w/2,y-34,w,12,'#fff');g.fillStyle='#111';g.fillText(t,x,y-25);
+    }
+  });
+  document.getElementById('clock').textContent=new Date().toLocaleTimeString();
+  requestAnimationFrame(draw);
+}
+render(); startSimulation(onEvent); requestAnimationFrame(draw);
+</script>
+</body>
+</html>
