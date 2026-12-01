@@ -23,13 +23,17 @@
   .bar{height:4px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}
   .bar i{display:block;height:100%;background:var(--acc)}
   h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:12px 0 6px}
+  select,input,button{width:100%;margin-top:6px;padding:6px;border-radius:6px;border:1px solid var(--line);background:#14172a;color:var(--ink);font:inherit}
+  button{background:var(--acc);color:#0b0e1a;border:0;cursor:pointer;font-weight:600}
+  #result{margin-top:8px;font-size:12px;white-space:pre-wrap;max-height:140px;overflow:auto}
+  details{margin-top:8px;font-size:12px} code{background:#14172a;padding:1px 4px;border-radius:3px}
   #log{font-size:12px;color:var(--mute)}
   #log div{padding:2px 0}
 </style>
 </head>
 <body>
 <header>
-  <div><h1>Welcome to the Office 👀</h1><div class="sub">Pasukan AI awak, sedang bekerja (mod simulasi)</div></div>
+  <div><h1>Welcome to the Office 👀</h1><div class="sub">Pasukan AI awak, sedang bekerja</div></div>
   <div class="sub" id="clock"></div>
 </header>
 <main>
@@ -37,6 +41,18 @@
   <aside>
     <h2 style="margin-top:0">Agents</h2>
     <div id="list"></div>
+    <h2>Beri task · <span id="modeLabel">Simulasi</span></h2>
+    <select id="who"></select>
+    <input id="prompt" placeholder="Contoh: ringkaskan berita AI hari ini" onkeydown="if(event.key==='Enter')sendTask()">
+    <button onclick="sendTask()">Hantar</button>
+    <div id="result"></div>
+    <details><summary>Sambungan Hermes</summary>
+      <input id="hurl" placeholder="URL API server">
+      <input id="hkey" type="password" placeholder="API_SERVER_KEY">
+      <button onclick="connectHermes()">Sambung</button>
+      <button onclick="setMode(false)">Guna simulasi</button>
+      <div class="sub">Jalankan <code>hermes gateway</code> dengan API_SERVER_ENABLED=true dan API_SERVER_CORS_ORIGINS untuk asal halaman ini.</div>
+    </details>
     <h2>Log</h2>
     <div id="log"></div>
   </aside>
@@ -54,10 +70,12 @@ const LOUNGE = {x:240,y:240};
 
 // ---- Adapter: gantikan dengan sambungan ke agent sebenar (contoh Hermes) ----
 // Mesti panggil onEvent({agent, status:'working'|'idle', task, progress}) bila ada kemas kini.
+let simTimers=[];
+function stopSimulation(){simTimers.forEach(clearInterval);simTimers=[];}
 function startSimulation(onEvent){
   AGENTS.forEach((a,i)=>{
     let progress=0, working=false;
-    setInterval(()=>{
+    simTimers.push(setInterval(()=>{
       if(!working && Math.random()<0.3){
         working=true; progress=0;
         a.task=a.tasks[Math.floor(Math.random()*a.tasks.length)];
@@ -67,8 +85,75 @@ function startSimulation(onEvent){
         if(progress>=100){working=false;onEvent({agent:i,status:'idle',task:a.task,progress:100,done:true});}
         else onEvent({agent:i,status:'working',task:a.task,progress});
       }
-    },1500+i*300);
+    },1500+i*300));
   });
+}
+
+// ---- Adapter Hermes: API server serasi OpenAI (hermes gateway, lalai http://127.0.0.1:8642) ----
+// Setiap agent pejabat = satu persona (system prompt) di atas Hermes yang sama.
+const hermes = {on:false, url:'http://127.0.0.1:8642', key:''};
+try{const sv=JSON.parse(sessionStorage.getItem('hermes')||'null'); if(sv){hermes.url=sv.url;hermes.key=sv.key;}}catch(e){}
+
+async function hermesHealth(){
+  const r=await fetch(hermes.url.replace(/\/$/,'')+'/health',{headers:hermes.key?{Authorization:'Bearer '+hermes.key}:{}});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+}
+
+async function runHermes(i, prompt){
+  const a=AGENTS[i], s=state[i];
+  if(s.status==='working') return log(`${a.name} masih sibuk`);
+  const short=prompt.length>28?prompt.slice(0,28)+'…':prompt;
+  s.result=''; onEvent({agent:i,status:'working',task:short,progress:0});
+  try{
+    const r=await fetch(hermes.url.replace(/\/$/,'')+'/v1/chat/completions',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',...(hermes.key?{Authorization:'Bearer '+hermes.key}:{})},
+      body:JSON.stringify({model:'hermes-agent',stream:true,messages:[
+        {role:'system',content:`Nama kamu ${a.name}, ${a.role} dalam pasukan AI. Jawab ringkas dalam Bahasa Melayu.`},
+        {role:'user',content:prompt}]})
+    });
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const rd=r.body.getReader(), dec=new TextDecoder(); let buf='';
+    for(;;){
+      const {done,value}=await rd.read(); if(done)break;
+      buf+=dec.decode(value,{stream:true});
+      const lines=buf.split('\n'); buf=lines.pop();
+      for(const ln of lines){
+        if(!ln.startsWith('data:'))continue;
+        const d=ln.slice(5).trim(); if(!d||d==='[DONE]')continue;
+        try{const t=JSON.parse(d).choices?.[0]?.delta?.content; if(t){s.result+=t;
+          onEvent({agent:i,status:'working',task:short,progress:Math.min(95,s.result.length/8)});}}catch(e){}
+      }
+    }
+    onEvent({agent:i,status:'idle',task:short,progress:100,done:true});
+    showResult(i);
+  }catch(err){
+    onEvent({agent:i,status:'idle',task:'Ralat',progress:0});
+    log(`${a.name} ralat: ${err.message} (semak URL, kunci API & CORS)`);
+  }
+}
+function showResult(i){
+  document.getElementById('result').textContent=state[i].result?`${state[i].name}: ${state[i].result}`:'';
+}
+function setMode(on){
+  hermes.on=on; stopSimulation();
+  if(!on) startSimulation(onEvent);
+  document.getElementById('modeLabel').textContent=on?'Hermes (sebenar)':'Simulasi';
+}
+async function connectHermes(){
+  hermes.url=document.getElementById('hurl').value.trim();
+  hermes.key=document.getElementById('hkey').value.trim();
+  try{
+    await hermesHealth();
+    sessionStorage.setItem('hermes',JSON.stringify({url:hermes.url,key:hermes.key}));
+    setMode(true); log('Disambung ke Hermes ✔');
+  }catch(e){log('Gagal sambung Hermes: '+e.message);}
+}
+function sendTask(){
+  const inp=document.getElementById('prompt'),p=inp.value.trim(),i=+document.getElementById('who').value;
+  if(!p)return;
+  if(!hermes.on) return log('Sambung ke Hermes dulu untuk beri task sebenar');
+  inp.value=''; runHermes(i,p);
 }
 
 const state = AGENTS.map((a,i)=>({...a,status:'idle',progress:0,task:"Rehat",
@@ -91,7 +176,7 @@ function log(m){
 }
 function render(){
   document.getElementById('list').innerHTML=state.map((s,i)=>`
-    <div class="agent ${selected===i?'sel':''}" onclick="selected=${i};render()">
+    <div class="agent ${selected===i?'sel':''}" onclick="selected=${i};render();showResult(${i})">
       <b><span class="dot" style="background:${s.color}"></span>${s.name}
         <span class="sub">· ${s.role} · ${s.status==='working'?'bekerja':'rehat'}</span></b>
       <div class="task">${s.task}</div>
@@ -135,6 +220,8 @@ function draw(time){
   document.getElementById('clock').textContent=new Date().toLocaleTimeString();
   requestAnimationFrame(draw);
 }
+document.getElementById('who').innerHTML=AGENTS.map((a,i)=>`<option value="${i}">${a.name} · ${a.role}</option>`).join('');
+document.getElementById('hurl').value=hermes.url; document.getElementById('hkey').value=hermes.key;
 render(); startSimulation(onEvent); requestAnimationFrame(draw);
 </script>
 </body>
