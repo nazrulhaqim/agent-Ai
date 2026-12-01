@@ -5,30 +5,37 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Welcome to the Office</title>
 <style>
-  :root{--bg:#14161f;--panel:#1d2030;--ink:#e8e9f1;--mute:#8b8fa6;--line:#2c3047;--acc:#7c9cff}
+  :root{color-scheme:dark;--bg:#14161f;--panel:#1d2030;--ink:#f1f2f8;--mute:#a4a8c0;--line:#33385a;--acc:#7c9cff}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
-  header{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-  h1{margin:0;font-size:18px}
-  .sub{color:var(--mute);font-size:12px}
-  main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:0 16px 16px}
-  @media(max-width:820px){main{grid-template-columns:1fr}}
-  canvas{width:100%;image-rendering:pixelated;background:#262a3d;border:1px solid var(--line);border-radius:8px;display:block}
-  aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;max-height:520px;overflow:auto}
-  .agent{padding:8px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{padding:16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  h1{margin:0;font-size:24px}
+  .sub{color:var(--mute);font-size:14px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:0 16px 20px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .stage{position:relative;min-width:0}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#262a3d}
+  canvas{width:100%;min-width:600px;display:block}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;max-height:760px;overflow:auto;min-width:0}
+  .agent{padding:10px;border-radius:6px;cursor:pointer;border:1px solid transparent}
   .agent:hover,.agent.sel{border-color:var(--acc);background:#232842}
-  .agent b{display:flex;align-items:center;gap:6px}
-  .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
-  .task{color:var(--mute);font-size:12px;margin-top:2px}
-  .bar{height:4px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}
+  .agent b{display:flex;align-items:center;gap:8px;font-size:16px;flex-wrap:wrap}
+  .dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+  .task{color:var(--mute);font-size:14px;margin-top:2px}
+  .bar{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
   .bar i{display:block;height:100%;background:var(--acc)}
-  h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:12px 0 6px}
-  select,input,button{width:100%;margin-top:6px;padding:6px;border-radius:6px;border:1px solid var(--line);background:#14172a;color:var(--ink);font:inherit}
-  button{background:var(--acc);color:#0b0e1a;border:0;cursor:pointer;font-weight:600}
-  #result{margin-top:8px;font-size:12px;white-space:pre-wrap;max-height:140px;overflow:auto}
-  details{margin-top:8px;font-size:12px} code{background:#14172a;padding:1px 4px;border-radius:3px}
-  #log{font-size:12px;color:var(--mute)}
-  #log div{padding:2px 0}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:16px 0 8px}
+  select,input,button{width:100%;margin-top:6px;padding:10px;border-radius:6px;border:1px solid var(--line);background:#14172a;color:var(--ink);font:inherit}
+  button{background:var(--acc);color:#0b0e1a;border:0;cursor:pointer;font-weight:700}
+  button.alt{background:#2c3256;color:var(--ink)}
+  #result{margin-top:8px;font-size:14px;white-space:pre-wrap;max-height:160px;overflow:auto}
+  details{margin-top:10px;font-size:14px} code{background:#14172a;padding:1px 4px;border-radius:3px}
+  #log{font-size:14px;color:var(--mute)} #log div{padding:3px 0}
+  #report{position:absolute;inset:12px;background:rgba(14,16,28,.97);border:2px solid var(--acc);border-radius:10px;padding:16px;overflow:auto;display:none}
+  #report h3{margin:0 0 4px;font-size:22px}
+  #report .row{display:grid;grid-template-columns:12px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+  #report .row b{font-size:17px} #report .row div div{color:var(--mute);font-size:15px}
+  #report button{width:auto;padding:10px 18px;margin-top:12px}
 </style>
 </head>
 <body>
@@ -37,10 +44,14 @@
   <div class="sub" id="clock"></div>
 </header>
 <main>
-  <canvas id="c" width="480" height="300"></canvas>
+  <div class="stage">
+    <div class="scroll"><canvas id="c" width="1280" height="1160"></canvas></div>
+    <div id="report"></div>
+  </div>
   <aside>
-    <h2 style="margin-top:0">Agents</h2>
+    <h2 style="margin-top:0">Pasukan</h2>
     <div id="list"></div>
+    <button class="alt" onclick="startPresent()">Minta Yusof present</button>
     <h2>Beri task · <span id="modeLabel">Simulasi</span></h2>
     <select id="who"></select>
     <input id="prompt" placeholder="Contoh: ringkaskan berita AI hari ini" onkeydown="if(event.key==='Enter')sendTask()">
@@ -50,7 +61,7 @@
       <input id="hurl" placeholder="URL API server">
       <input id="hkey" type="password" placeholder="API_SERVER_KEY">
       <button onclick="connectHermes()">Sambung</button>
-      <button onclick="setMode(false)">Guna simulasi</button>
+      <button class="alt" onclick="setMode(false)">Guna simulasi</button>
       <div class="sub">Jalankan <code>hermes gateway</code> dengan API_SERVER_ENABLED=true dan API_SERVER_CORS_ORIGINS untuk asal halaman ini.</div>
     </details>
     <h2>Log</h2>
@@ -58,47 +69,45 @@
   </aside>
 </main>
 <script>
-// ---- Config: tukar ke agent sebenar di sini (lihat adapter di bawah) ----
+// ---- Pasukan ----
 const AGENTS = [
-  {name:"Aina",  role:"Researcher", color:"#ff7a90", tasks:["Cari data pesaing","Ringkas artikel","Semak sumber"]},
-  {name:"Hafiz", role:"Developer",  color:"#7cd6ff", tasks:["Tulis API","Betulkan bug #42","Review kod"]},
-  {name:"Mira",  role:"Designer",   color:"#ffd27c", tasks:["Lukis wireframe","Pilih palet warna","Siapkan ikon"]},
-  {name:"Zack",  role:"Writer",     color:"#9dff9d", tasks:["Draf blog post","Tulis caption","Edit newsletter"]},
+  {name:"Haqim",  role:"Designer",        color:"#ff7a90", tasks:["Lukis poster promosi","Reka logo klien","Edit gambar produk","Siapkan banner media sosial"]},
+  {name:"Aniq",   role:"Designer",        color:"#ff9f5a", tasks:["Susun layout brosur","Pilih palet warna","Siapkan ikon aplikasi","Lukis ilustrasi kempen"]},
+  {name:"Putri",  role:"Kerani",          color:"#c79cff", tasks:["Susun invois","Balas emel pelanggan","Kemas kini rekod","Sediakan jadual mesyuarat"]},
+  {name:"Dira",   role:"Marketing Admin", color:"#7cd6ff", tasks:["Jadualkan post Instagram","Semak statistik iklan","Hantar newsletter","Balas komen pelanggan"]},
+  {name:"Arshad", role:"Marketing Admin", color:"#9dff9d", tasks:["Kaji kempen pesaing","Tulis caption produk","Semak prestasi iklan","Kemas kini kalendar kandungan"]},
+  {name:"Yusof",  role:"Manager",         color:"#ffd27c", tasks:["Semak kerja pasukan","Sediakan laporan","Agih tugasan baru"]},
 ];
-const DESKS = [{x:60,y:70},{x:180,y:70},{x:300,y:70},{x:410,y:70}];
-const LOUNGE = {x:240,y:240};
+const MGR = 5;
+const DESKS = [{x:70,y:125},{x:190,y:125},{x:310,y:125},{x:430,y:125},{x:550,y:125},{x:70,y:345}];
+const PODIUM = {x:320,y:350};
+const loungePos = i => ({x:150+i*70, y:495});
 
-// ---- Adapter: gantikan dengan sambungan ke agent sebenar (contoh Hermes) ----
-// Mesti panggil onEvent({agent, status:'working'|'idle', task, progress}) bila ada kemas kini.
 let simTimers=[];
 function stopSimulation(){simTimers.forEach(clearInterval);simTimers=[];}
-function startSimulation(onEvent){
+function startSimulation(cb){
   AGENTS.forEach((a,i)=>{
-    let progress=0, working=false;
+    let progress=0, working=false, task='';
     simTimers.push(setInterval(()=>{
       if(!working && Math.random()<0.3){
-        working=true; progress=0;
-        a.task=a.tasks[Math.floor(Math.random()*a.tasks.length)];
-        onEvent({agent:i,status:'working',task:a.task,progress});
+        working=true; progress=0; task=a.tasks[Math.floor(Math.random()*a.tasks.length)];
+        cb({agent:i,status:'working',task,progress});
       } else if(working){
         progress+=10+Math.random()*15;
-        if(progress>=100){working=false;onEvent({agent:i,status:'idle',task:a.task,progress:100,done:true});}
-        else onEvent({agent:i,status:'working',task:a.task,progress});
+        if(progress>=100){working=false;cb({agent:i,status:'idle',task,progress:100,done:true});}
+        else cb({agent:i,status:'working',task,progress});
       }
     },1500+i*300));
   });
 }
 
 // ---- Adapter Hermes: API server serasi OpenAI (hermes gateway, lalai http://127.0.0.1:8642) ----
-// Setiap agent pejabat = satu persona (system prompt) di atas Hermes yang sama.
 const hermes = {on:false, url:'http://127.0.0.1:8642', key:''};
 try{const sv=JSON.parse(sessionStorage.getItem('hermes')||'null'); if(sv){hermes.url=sv.url;hermes.key=sv.key;}}catch(e){}
-
 async function hermesHealth(){
   const r=await fetch(hermes.url.replace(/\/$/,'')+'/health',{headers:hermes.key?{Authorization:'Bearer '+hermes.key}:{}});
   if(!r.ok) throw new Error('HTTP '+r.status);
 }
-
 async function runHermes(i, prompt){
   const a=AGENTS[i], s=state[i];
   if(s.status==='working') return log(`${a.name} masih sibuk`);
@@ -156,17 +165,22 @@ function sendTask(){
   inp.value=''; runHermes(i,p);
 }
 
-const state = AGENTS.map((a,i)=>({...a,status:'idle',progress:0,task:"Rehat",
-  x:LOUNGE.x+(i-1.5)*30,y:LOUNGE.y,tx:LOUNGE.x+(i-1.5)*30,ty:LOUNGE.y,t:0}));
-let selected=null;
+// ---- Keadaan ----
+const state = AGENTS.map((a,i)=>({...a,status:'idle',progress:0,task:"Rehat",history:[],
+  x:loungePos(i).x,y:loungePos(i).y,tx:loungePos(i).x,ty:loungePos(i).y}));
+let selected=null, presenting=false, reportShown=false;
 
+function homeTarget(i){
+  const s=state[i];
+  if(i===MGR && presenting) return PODIUM;
+  return s.status==='working' ? {x:DESKS[i].x,y:DESKS[i].y+(i===MGR?30:34)} : loungePos(i);
+}
 function onEvent(e){
   const s=state[e.agent];
   s.status=e.status; s.task=e.task; s.progress=e.progress;
-  if(e.status==='working'){s.tx=DESKS[e.agent].x;s.ty=DESKS[e.agent].y+22;}
-  else {s.tx=LOUNGE.x+(e.agent-1.5)*30;s.ty=LOUNGE.y;}
+  const t=homeTarget(e.agent); s.tx=t.x; s.ty=t.y;
   if(e.status==='working'&&e.progress===0) log(`${s.name} mula: ${s.task}`);
-  if(e.done) log(`${s.name} siap: ${s.task} ✔`);
+  if(e.done){s.history.push(s.task); log(`${s.name} siap: ${s.task} ✔`);}
   render();
 }
 function log(m){
@@ -178,45 +192,95 @@ function render(){
   document.getElementById('list').innerHTML=state.map((s,i)=>`
     <div class="agent ${selected===i?'sel':''}" onclick="selected=${i};render();showResult(${i})">
       <b><span class="dot" style="background:${s.color}"></span>${s.name}
-        <span class="sub">· ${s.role} · ${s.status==='working'?'bekerja':'rehat'}</span></b>
-      <div class="task">${s.task}</div>
+        <span class="sub">${s.role} · ${s.status==='working'?'bekerja':'rehat'}</span></b>
+      <div class="task">${s.status==='working'?s.task:'Rehat'}</div>
       <div class="bar"><i style="width:${s.status==='working'?s.progress:0}%"></i></div>
     </div>`).join('');
 }
 
-// ---- Lukisan pixel-art ----
-const c=document.getElementById('c'),g=c.getContext('2d');
-g.imageSmoothingEnabled=false;
+// ---- Yusof present ----
+function startPresent(){
+  if(presenting) return;
+  presenting=true; reportShown=false;
+  state[MGR].tx=PODIUM.x; state[MGR].ty=PODIUM.y;
+  log('Yusof bersedia untuk present…');
+}
+function showReport(){
+  reportShown=true;
+  const rows=state.filter((s,i)=>i!==MGR).map(s=>`
+    <div class="row"><span class="dot" style="background:${s.color};margin-top:6px"></span>
+      <div><b>${s.name}</b> <span class="sub">· ${s.role}</span>
+      <div>${s.status==='working'?'Sedang buat: '+s.task+' ('+Math.round(s.progress)+'%)':'Sedang rehat'}</div>
+      <div>Siap: ${s.history.length} tugasan${s.history.length?' · terakhir "'+s.history[s.history.length-1]+'"':''}</div></div></div>`).join('');
+  const total=state.reduce((n,s,i)=>i===MGR?n:n+s.history.length,0);
+  const busy=state.filter((s,i)=>i!==MGR&&s.status==='working').length;
+  const r=document.getElementById('report');
+  r.innerHTML=`<h3>Laporan Yusof</h3>
+    <div class="sub">${busy} daripada 5 orang sedang bekerja · ${total} tugasan telah siap</div>${rows}
+    <button onclick="endPresent()">Terima kasih, Yusof</button>`;
+  r.style.display='block';
+}
+function endPresent(){
+  presenting=false; reportShown=false;
+  document.getElementById('report').style.display='none';
+  const t=homeTarget(MGR); state[MGR].tx=t.x; state[MGR].ty=t.y;
+}
+
+// ---- Lukisan ----
+const S=2, c=document.getElementById('c'), g=c.getContext('2d');
+g.scale(S,S);
+const SANS='system-ui,-apple-system,"Segoe UI",sans-serif';
 function rect(x,y,w,h,col){g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,h);}
+function pill(text,x,y,font,fg,bg){
+  g.font=font;g.textAlign='center';g.textBaseline='middle';
+  const w=g.measureText(text).width+12;
+  g.fillStyle=bg;g.beginPath();g.roundRect(x-w/2,y-10,w,20,6);g.fill();
+  g.fillStyle=fg;g.fillText(text,x,y+1);
+}
+function person(x,y,color,bob){
+  const k=1.5;
+  rect(x-7*k,y-6*k+bob,14*k,13*k,color);
+  rect(x-6*k,y-17*k+bob,12*k,11*k,'#f1d3b3');
+  rect(x-6*k,y-17*k+bob,12*k,4*k,'#3a2a22');
+  rect(x-3.5*k,y-12*k+bob,2*k,2*k,'#222');rect(x+1.5*k,y-12*k+bob,2*k,2*k,'#222');
+  rect(x-6*k,y+7*k+bob,5*k,6*k,'#2c2c3a');rect(x+1*k,y+7*k+bob,5*k,6*k,'#2c2c3a');
+}
 function draw(time){
-  rect(0,0,480,300,'#262a3d');
-  for(let y=0;y<300;y+=20)for(let x=(y/20%2)*20;x<480;x+=40)rect(x,y,20,20,'#2a2f45'); // lantai
-  rect(0,0,480,40,'#1b1e2e'); // dinding
-  rect(150,6,60,26,'#7c9cff'); rect(153,9,54,20,'#101322'); // papan
-  // desk
+  g.clearRect(0,0,640,580);
+  rect(0,0,640,580,'#262a3d');
+  for(let y=0;y<580;y+=20)for(let x=(y/20%2)*20;x<640;x+=40)rect(x,y,20,20,'#2b3047');
+  rect(0,0,640,58,'#1b1e2e'); rect(0,58,640,4,'#3a3f5c');
+  pill('PEJABAT AI',320,30,'700 18px '+SANS,'#e8ecff','#2d3558');
   DESKS.forEach((d,i)=>{
-    rect(d.x-24,d.y,48,16,'#6b4f3a');rect(d.x-24,d.y+16,4,10,'#4a3727');rect(d.x+20,d.y+16,4,10,'#4a3727');
-    rect(d.x-10,d.y-14,20,14,'#111');rect(d.x-8,d.y-12,16,10,state[i].status==='working'?'#7cffb0':'#1c2a3a');
+    const w=state[i].status==='working';
+    rect(d.x-30,d.y,60,20,'#7a5a42');rect(d.x-30,d.y+20,5,12,'#4a3727');rect(d.x+25,d.y+20,5,12,'#4a3727');
+    rect(d.x-13,d.y-20,26,19,'#0f1018');rect(d.x-11,d.y-18,22,15,w?'#7cffb0':'#1c2a3a');
+    if(i===MGR) pill('Meja Manager',d.x,d.y-34,'600 12px '+SANS,'#fff','rgba(0,0,0,.55)');
   });
-  // lounge sofa
-  rect(190,255,100,18,'#4b3f72');rect(190,248,100,8,'#5c4e8a');
-  // agents
-  state.forEach((s,i)=>{
-    s.x+=(s.tx-s.x)*0.05; s.y+=(s.ty-s.y)*0.05;
+  rect(255,225,130,50,'#e9ecf6');rect(258,228,124,44,'#fbfcff');
+  g.fillStyle='#4a5280';g.font='700 13px '+SANS;g.textAlign='center';g.textBaseline='middle';
+  g.fillText(presenting?'LAPORAN TUGASAN':'Papan Presentation',320,250);
+  rect(315,275,10,8,'#555');
+  rect(300,430,40,30,'#6a3f4f');rect(296,423,48,10,'#80505f');
+  pill('Awak (Bos)',320,475,'700 13px '+SANS,'#fff','rgba(0,0,0,.6)');
+  rect(110,505,380,14,'#4b3f72');rect(110,495,380,12,'#5c4e8a');
+  const order=state.map((s,i)=>i).sort((a,b)=>state[a].y-state[b].y);
+  order.forEach(i=>{
+    const s=state[i];
+    s.x+=(s.tx-s.x)*0.06; s.y+=(s.ty-s.y)*0.06;
     const moving=Math.hypot(s.tx-s.x,s.ty-s.y)>2;
     const bob=moving?Math.sin(time/80+i)*2:(s.status==='working'?Math.sin(time/200+i):0);
-    const x=s.x,y=s.y+bob;
-    rect(x-6,y-6,12,12,s.color);                 // badan
-    rect(x-5,y-16,10,10,'#f1d3b3');              // kepala
-    rect(x-3,y-13,2,2,'#222');rect(x+1,y-13,2,2,'#222'); // mata
-    rect(x-5,y+6,4,5,'#333');rect(x+1,y+6,4,5,'#333');   // kaki
-    if(selected===i){g.strokeStyle='#fff';g.strokeRect(x-9,y-19,18,32);}
-    g.fillStyle='#e8e9f1';g.font='9px monospace';g.textAlign='center';g.fillText(s.name,x,y+22);
-    if(s.status==='working'){ // gelembung task
-      const t=s.task,w=g.measureText(t).width+8;
-      rect(x-w/2,y-34,w,12,'#fff');g.fillStyle='#111';g.fillText(t,x,y-25);
+    person(s.x,s.y,s.color,bob);
+    if(selected===i){g.strokeStyle='#fff';g.lineWidth=2;g.strokeRect(s.x-13,s.y-30,26,52);}
+    pill(s.name,s.x,s.y+27,'700 13px '+SANS,'#fff','rgba(0,0,0,.65)');
+    pill(s.role,s.x,s.y+45,'500 11px '+SANS,'#d6dbf5','rgba(0,0,0,.45)');
+    const bubble=(i===MGR&&presenting)?(reportShown?'Ini laporan saya':'Sebentar ya…'):(s.status==='working'?s.task:null);
+    if(bubble){
+      const t=bubble.length>19?bubble.slice(0,19)+'…':bubble;
+      pill(t,s.x,s.y-44,'600 13px '+SANS,'#111','#ffffff');
     }
   });
+  if(presenting&&!reportShown&&Math.hypot(state[MGR].tx-state[MGR].x,state[MGR].ty-state[MGR].y)<4) showReport();
   document.getElementById('clock').textContent=new Date().toLocaleTimeString();
   requestAnimationFrame(draw);
 }
