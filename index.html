@@ -46,7 +46,7 @@
 </header>
 <main>
   <div class="stage">
-    <div class="scroll"><canvas id="c" width="1440" height="1200"></canvas></div>
+    <div class="scroll"><canvas id="c" width="1440" height="1300"></canvas></div>
     <div id="report"></div>
   </div>
   <aside>
@@ -57,7 +57,12 @@
     <select id="who"></select>
     <input id="prompt" placeholder="Contoh: ringkaskan berita AI hari ini" onkeydown="if(event.key==='Enter')sendTask()">
     <button onclick="sendTask()">Hantar</button>
+    <button class="alt" id="claudeBtn" hidden onclick="enableClaudeMode()">Guna Claude (kerja sebenar)</button>
     <div id="result"></div>
+    <details id="sheetBox"><summary>Google Sheet untuk surat</summary>
+      <input id="sheetUrl" placeholder="Tampal pautan Google Sheet">
+      <div class="sub" id="sheetMsg">Surat ditambah sebagai baris baru: Tarikh, Penerima, Tajuk, Isi, Penulis.</div>
+    </details>
     <details><summary>Sambungan Hermes</summary>
       <input id="hurl" placeholder="URL API server">
       <input id="hkey" type="password" placeholder="API_SERVER_KEY">
@@ -82,7 +87,7 @@ const AGENTS = [
 const MGR = 5; // Yusof, yang present kepada Nazrul
 const DESKS = [{x:75,y:150},{x:215,y:150},{x:355,y:150},{x:500,y:150},{x:640,y:150},{x:95,y:405}];
 const PODIUM = {x:365,y:430};
-const loungePos = i => ({x:545+(i%3)*70, y:445+Math.floor(i/3)*70});
+const loungePos = i => ({x:548+(i%2)*112, y:405+Math.floor(i/2)*80});
 
 let simTimers=[];
 function stopSimulation(){simTimers.forEach(clearInterval);simTimers=[];}
@@ -143,13 +148,100 @@ async function runHermes(i, prompt){
     log(`${a.name} ralat: ${err.message} (semak URL, kunci API & CORS)`);
   }
 }
+function mkBtn(label,fn,cls){const b=document.createElement('button');b.textContent=label;if(cls)b.className=cls;b.onclick=fn;return b;}
 function showResult(i){
-  document.getElementById('result').textContent=state[i].result?`${state[i].name}: ${state[i].result}`:'';
+  const s=state[i], box=document.getElementById('result'), o=s.out;
+  box.replaceChildren();
+  setTimeout(()=>box.scrollIntoView({block:'nearest',behavior:'smooth'}),50);
+  if(!o){ if(s.result) box.textContent=`${s.name}: ${s.result}`; return; }
+  const h=document.createElement('div'); h.className='sub'; h.textContent=`${s.name} · ${s.role}`; box.append(h);
+  if(o.kind==='svg'){
+    const img=document.createElement('img'); img.alt='Hasil design';
+    img.src=URL.createObjectURL(new Blob([o.svg],{type:'image/svg+xml'}));
+    img.style.cssText='width:100%;border-radius:6px;background:#fff;margin-top:6px';
+    box.append(img);
+    if(downloadsApi) box.append(mkBtn('Simpan design (SVG)',async()=>{
+      try{await downloadsApi.save({filename:`design-${s.name.toLowerCase()}.svg`,data:o.svg});}catch(e){}
+    },'alt'));
+  } else if(o.kind==='letter'){
+    const t=document.createElement('div'); t.style.marginTop='6px';
+    t.textContent=`Kepada: ${o.penerima}\nPerkara: ${o.tajuk}\n\n${o.isi}`; box.append(t);
+    box.append(mkBtn('Simpan surat ke Google Sheet',()=>saveLetter(o,s.name)));
+  } else {
+    const t=document.createElement('div'); t.style.marginTop='6px'; t.textContent=o.text; box.append(t);
+  }
 }
-function setMode(on){
-  hermes.on=on; stopSimulation();
+function updateLabel(){
+  document.getElementById('modeLabel').textContent=hermes.on?'Hermes (sebenar)':claudeOn?'Claude (sebenar)':'Simulasi';
+}
+function setMode(on){            // on=true: Hermes; false: simulasi
+  hermes.on=on; claudeOn=false; stopSimulation();
   if(!on) startSimulation(onEvent);
-  document.getElementById('modeLabel').textContent=on?'Hermes (sebenar)':'Simulasi';
+  updateLabel();
+}
+function enableClaudeMode(){
+  hermes.on=false; claudeOn=true; stopSimulation(); updateLabel();
+}
+
+// ---- Claude dalam pejabat (tanpa pasang apa-apa): halaman minta Claude buat kerja sebenar ----
+let sampleFn=null, mcpApi=null, downloadsApi=null, claudeOn=false;
+const SHEET_SERVER='Google Sheets';
+function sheetId(){const m=(document.getElementById('sheetUrl').value||'').match(/\/d\/([A-Za-z0-9_-]+)/);return m?m[1]:'';}
+function cleanSvg(t){
+  const m=String(t).match(/<svg[\s\S]*<\/svg>/i); if(!m) return '';
+  return m[0].replace(/<script[\s\S]*?<\/script>/gi,'').replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi,'')
+             .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi,'');
+}
+function claudeErr(e){
+  const c=e&&e.code;
+  if(c==='not_granted') return 'Awak belum benarkan halaman ni guna Claude. Muat semula halaman dan tekan Allow bila diminta.';
+  if(c==='rate_limited') return 'Terlalu banyak permintaan. Cuba lagi sebentar nanti.';
+  if(c==='invalid_json') return 'Claude tak balas dalam format yang betul. Cuba hantar tugasan sekali lagi.';
+  return 'Ada masalah menghubungi Claude'+(c?` (${c})`:'')+'. Cuba lagi.';
+}
+async function runClaudeTask(i,prompt){
+  const a=AGENTS[i], s=state[i];
+  const short=prompt.length>28?prompt.slice(0,28)+'…':prompt;
+  s.manual=true; s.out=null; s.result='';
+  let p=0, ok=false; onEvent({agent:i,status:'working',task:short,progress:0});
+  const tick=setInterval(()=>{p=Math.min(90,p+4);onEvent({agent:i,status:'working',task:short,progress:p});},800);
+  const who=`Kamu ${a.name}, ${a.role} jabatan ${a.dept} di Yuza Group Services. Bos kamu ialah Nazrul.`;
+  try{
+    if(a.dept==='Design'){
+      const {text}=await sampleFn(`${who}\nTugasan: "${prompt}"\nHasilkan SATU reka bentuk sebagai SVG berdiri sendiri: viewBox="0 0 800 600", hanya bentuk dan teks (font-family sans-serif), tiada skrip, tiada imej luar. Teks dalam Bahasa Melayu melainkan diminta lain. Balas dengan kod SVG sahaja.`);
+      const svg=cleanSvg(text);
+      s.out=svg?{kind:'svg',svg}:{kind:'text',text};
+    } else if(a.dept==='Pentadbiran'){
+      const l=await sampleFn.json(`${who}\nTugasan: "${prompt}"\nTulis surat rasmi dalam Bahasa Melayu bagi pihak Yuza Group Services. Balas dengan JSON sahaja: {"penerima": string, "tajuk": string, "isi": string}. "isi" ialah badan surat penuh dari salam pembuka hingga penutup, guna \\n untuk baris baru. Jangan reka alamat atau nombor telefon.`);
+      s.out={kind:'letter',penerima:String(l.penerima||''),tajuk:String(l.tajuk||''),isi:String(l.isi||'')};
+    } else {
+      const {text}=await sampleFn(`${who}\nTugasan: "${prompt}"\nJawab ringkas dalam Bahasa Melayu.`);
+      s.out={kind:'text',text};
+    }
+    ok=true;
+  }catch(e){ s.out={kind:'text',text:claudeErr(e)}; log(`${a.name}: ${claudeErr(e)}`); }
+  clearInterval(tick); s.manual=false;
+  onEvent({agent:i,status:'idle',task:short,progress:100,done:ok});
+  if(selected===i) showResult(i);
+}
+async function saveLetter(o,name){
+  const msg=document.getElementById('sheetMsg');
+  const id=sheetId();
+  if(!id){msg.textContent='Tampal pautan Google Sheet dulu pada kotak di bawah, kemudian tekan simpan semula.';document.getElementById('sheetBox').open=true;return;}
+  if(!mcpApi){msg.textContent='Sambungan Google Sheets tak tersedia dalam paparan ini.';return;}
+  msg.textContent='Menyimpan…';
+  try{
+    await mcpApi.callTool(SHEET_SERVER,'append_values',{spreadsheetId:id,range:'A1',
+      values:[[new Date().toLocaleDateString('ms-MY'),o.penerima,o.tajuk,o.isi,name]]});
+    msg.textContent='Surat dah disimpan dalam Sheet ✔'; log(`${name}: surat "${o.tajuk}" disimpan ke Sheet ✔`);
+  }catch(e){
+    const c=e&&e.code;
+    msg.textContent=
+      c==='server_not_connected'||c==='needs_reauth' ? 'Google Sheets belum disambungkan. Sambungkan di claude.ai: Settings → Connectors, kemudian cuba lagi.' :
+      c==='not_in_manifest'||c==='approval_required' ? 'Awak belum benarkan halaman ni guna Google Sheets. Tekan simpan semula dan pilih Allow.' :
+      c==='tool_error' ? 'Google tak benarkan menulis ke Sheet tu. Pastikan pautan betul dan awak ada hak edit.' :
+      'Gagal simpan ke Sheet'+(c?` (${c})`:'')+'. Cuba lagi.';
+  }
 }
 async function connectHermes(){
   hermes.url=document.getElementById('hurl').value.trim();
@@ -165,8 +257,9 @@ function sendTask(){
   if(!p)return;
   inp.value='';
   selected=i; render();
+  state[i].out=null;
   document.getElementById('result').textContent=`${AGENTS[i].name} terima tugasan: "${p}"`;
-  if(hermes.on) runHermes(i,p); else runSimTask(i,p);
+  if(hermes.on) runHermes(i,p); else if(claudeOn&&sampleFn) runClaudeTask(i,p); else runSimTask(i,p);
 }
 // Tanpa Hermes: agent tetap bekerja pada tugasan awak, tapi jawapan hanyalah simulasi.
 function runSimTask(i, prompt){
@@ -250,7 +343,7 @@ function endPresent(){
 }
 
 // ---- Lukisan pejabat ----
-const S=2, W=720, H=600, c=document.getElementById('c'), g=c.getContext('2d');
+const S=2, W=720, H=650, c=document.getElementById('c'), g=c.getContext('2d');
 g.scale(S,S);
 const SANS='system-ui,-apple-system,"Segoe UI",sans-serif';
 function rect(x,y,w,h,col){g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,h);}
@@ -305,11 +398,11 @@ function draw(time){
   zone(10,72,285,225,'#2a3352','JABATAN DESIGN');
   zone(300,72,130,225,'#332f4f','PENTADBIRAN');
   zone(435,72,275,225,'#2b3b4c','JABATAN MARKETING');
-  zone(10,305,200,270,'#3a3047','BILIK GENERAL MANAGER');
-  zone(220,305,265,270,'#30343f','BILIK MESYUARAT');
-  zone(495,305,215,270,'#2f3a31','PANTRI');
+  zone(10,305,200,320,'#3a3047','BILIK GENERAL MANAGER');
+  zone(220,305,265,320,'#30343f','BILIK MESYUARAT');
+  zone(495,305,215,320,'#2f3a31','PANTRI');
   // dinding kaca antara zon
-  glass(296,72,4,225);glass(430,72,5,225);glass(207,305,6,270);glass(484,305,6,270);
+  glass(296,72,4,225);glass(430,72,5,225);glass(207,305,6,320);glass(484,305,6,320);
 
   // dekorasi
   plant(28,265);plant(282,265);plant(448,265);plant(698,265);
@@ -318,8 +411,6 @@ function draw(time){
   // pantri: sofa, meja kopi, dispenser
   rect(515,350,110,26,'#4b3f72');rect(515,340,110,14,'#5c4e8a');
   rect(650,335,34,56,'#cfd6e6');rect(656,343,22,14,'#7fb4e8');
-  rect(560,395,70,22,'#7a5a42');rect(568,386,10,9,'#fff');
-  plant(528,562);
 
   // meja kerja
   DESKS.forEach((d,i)=>desk(d,state[i].status==='working',i===0||i===3||i===MGR));
@@ -358,7 +449,18 @@ function draw(time){
 }
 document.getElementById('who').innerHTML=AGENTS.map((a,i)=>`<option value="${i}">${a.name} · ${a.role}</option>`).join('');
 document.getElementById('hurl').value=hermes.url; document.getElementById('hkey').value=hermes.key;
+try{document.getElementById('sheetUrl').value=localStorage.getItem('sheetUrl')||'';}catch(e){}
+document.getElementById('sheetUrl').addEventListener('change',e=>{try{localStorage.setItem('sheetUrl',e.target.value);}catch(err){}});
+const HINTS={Design:'Contoh: poster promosi diskaun 20% untuk produk baru',Pentadbiran:'Contoh: surat tawaran kerja kepada Ali',Marketing:'Contoh: tulis 3 caption Instagram untuk produk baru',Pengurusan:'Contoh: ringkaskan prestasi minggu ini'};
+function updateHint(){document.getElementById('prompt').placeholder=HINTS[AGENTS[+document.getElementById('who').value].dept]||'';}
+document.getElementById('who').addEventListener('change',updateHint); updateHint();
 render(); startSimulation(onEvent); requestAnimationFrame(draw);
+// Dalam paparan Claude, halaman boleh minta Claude buat kerja sebenar. Di tempat lain, kekal simulasi.
+(async()=>{try{
+  if(!window.claude||!window.claude.use) return;
+  sampleFn=await claude.use('sample'); mcpApi=await claude.use('mcp'); downloadsApi=await claude.use('downloads');
+  if(sampleFn){document.getElementById('claudeBtn').hidden=false; enableClaudeMode(); log('Claude tersedia: agent kini buat kerja sebenar ✔');}
+}catch(e){}})();
 </script>
 </body>
 </html>
