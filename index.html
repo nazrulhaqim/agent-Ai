@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yuza Group Services</title>
+<style>
+  :root{color-scheme:dark;--bg:#14161f;--panel:#1d2030;--ink:#f1f2f8;--mute:#a4a8c0;--line:#33385a;--acc:#7c9cff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{padding:16px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  h1{margin:0;font-size:24px}
+  .sub{color:var(--mute);font-size:14px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:0 16px 20px}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .stage{position:relative;min-width:0}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#262a3d}
+  canvas{width:100%;min-width:640px;display:block}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;max-height:800px;overflow:auto;min-width:0}
+  .agent{padding:10px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+  .agent:hover,.agent.sel{border-color:var(--acc);background:#232842}
+  .agent b{display:flex;align-items:center;gap:8px;font-size:16px;flex-wrap:wrap}
+  .dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none}
+  .task{color:var(--mute);font-size:14px;margin-top:2px}
+  .bar{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--acc)}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:16px 0 8px}
+  select,input,button{width:100%;margin-top:6px;padding:10px;border-radius:6px;border:1px solid var(--line);background:#14172a;color:var(--ink);font:inherit}
+  button{background:var(--acc);color:#0b0e1a;border:0;cursor:pointer;font-weight:700}
+  button.alt{background:#2c3256;color:var(--ink)}
+  #result{margin-top:8px;font-size:14px;white-space:pre-wrap;max-height:160px;overflow:auto}
+  details{margin-top:10px;font-size:14px} code{background:#14172a;padding:1px 4px;border-radius:3px}
+  #log{font-size:14px;color:var(--mute)} #log div{padding:3px 0}
+  #report{position:absolute;inset:12px;background:rgba(14,16,28,.97);border:2px solid var(--acc);border-radius:10px;padding:16px;overflow:auto;display:none}
+  #report h3{margin:0 0 4px;font-size:22px}
+  #report h4{margin:14px 0 2px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--acc)}
+  #report .row{display:grid;grid-template-columns:12px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+  #report .row b{font-size:17px} #report .row div div{color:var(--mute);font-size:15px}
+  #report button{width:auto;padding:10px 18px;margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Yuza Group Services 🏢</h1><div class="sub">Pejabat maya · Bos: Nazrul</div></div>
+  <div class="sub" id="clock"></div>
+</header>
+<main>
+  <div class="stage">
+    <div class="scroll"><canvas id="c" width="1440" height="1200"></canvas></div>
+    <div id="report"></div>
+  </div>
+  <aside>
+    <h2 style="margin-top:0">Pasukan</h2>
+    <div id="list"></div>
+    <button class="alt" onclick="startPresent()">Minta Yusof present</button>
+    <h2>Beri task · <span id="modeLabel">Simulasi</span></h2>
+    <select id="who"></select>
+    <input id="prompt" placeholder="Contoh: ringkaskan berita AI hari ini" onkeydown="if(event.key==='Enter')sendTask()">
+    <button onclick="sendTask()">Hantar</button>
+    <div id="result"></div>
+    <details><summary>Sambungan Hermes</summary>
+      <input id="hurl" placeholder="URL API server">
+      <input id="hkey" type="password" placeholder="API_SERVER_KEY">
+      <button onclick="connectHermes()">Sambung</button>
+      <button class="alt" onclick="setMode(false)">Guna simulasi</button>
+      <div class="sub">Jalankan <code>hermes gateway</code> dengan API_SERVER_ENABLED=true dan API_SERVER_CORS_ORIGINS untuk asal halaman ini.</div>
+    </details>
+    <h2>Log</h2>
+    <div id="log"></div>
+  </aside>
+</main>
+<script>
+// ---- Pasukan Yuza Group Services ----
+const AGENTS = [
+  {name:"Haqim",  role:"Manager Design",    dept:"Design",      color:"#ff7a90", tasks:["Semak hasil design","Agih tugas design","Bincang dengan klien","Lulus draf poster"]},
+  {name:"Aniq",   role:"Designer",          dept:"Design",      color:"#ff9f5a", tasks:["Susun layout brosur","Pilih palet warna","Siapkan ikon aplikasi","Lukis ilustrasi kempen"]},
+  {name:"Putri",  role:"Kerani",            dept:"Pentadbiran", color:"#c79cff", tasks:["Susun invois","Balas emel pelanggan","Kemas kini rekod","Sediakan jadual mesyuarat"]},
+  {name:"Dira",   role:"Manager Marketing", dept:"Marketing",   color:"#7cd6ff", tasks:["Rancang kempen bulanan","Semak laporan iklan","Agih tugas marketing","Mesyuarat bajet iklan"]},
+  {name:"Arshad", role:"Marketing Admin",   dept:"Marketing",   color:"#9dff9d", tasks:["Kaji kempen pesaing","Tulis caption produk","Jadualkan post Instagram","Hantar newsletter"]},
+  {name:"Yusof",  role:"General Manager",   dept:"Pengurusan",  color:"#ffd27c", tasks:["Semak kerja jabatan","Sediakan laporan Bos","Agih tugasan baru"]},
+];
+const MGR = 5; // Yusof, yang present kepada Nazrul
+const DESKS = [{x:75,y:150},{x:215,y:150},{x:355,y:150},{x:500,y:150},{x:640,y:150},{x:95,y:405}];
+const PODIUM = {x:365,y:430};
+const loungePos = i => ({x:545+(i%3)*70, y:445+Math.floor(i/3)*70});
+
+let simTimers=[];
+function stopSimulation(){simTimers.forEach(clearInterval);simTimers=[];}
+function startSimulation(cb){
+  AGENTS.forEach((a,i)=>{
+    let progress=0, working=false, task='';
+    simTimers.push(setInterval(()=>{
+      if(!working && Math.random()<0.3){
+        working=true; progress=0; task=a.tasks[Math.floor(Math.random()*a.tasks.length)];
+        cb({agent:i,status:'working',task,progress});
+      } else if(working){
+        progress+=10+Math.random()*15;
+        if(progress>=100){working=false;cb({agent:i,status:'idle',task,progress:100,done:true});}
+        else cb({agent:i,status:'working',task,progress});
+      }
+    },1500+i*300));
+  });
+}
+
+// ---- Adapter Hermes: API server serasi OpenAI (hermes gateway, lalai http://127.0.0.1:8642) ----
+const hermes = {on:false, url:'http://127.0.0.1:8642', key:''};
+try{const sv=JSON.parse(sessionStorage.getItem('hermes')||'null'); if(sv){hermes.url=sv.url;hermes.key=sv.key;}}catch(e){}
+async function hermesHealth(){
+  const r=await fetch(hermes.url.replace(/\/$/,'')+'/health',{headers:hermes.key?{Authorization:'Bearer '+hermes.key}:{}});
+  if(!r.ok) throw new Error('HTTP '+r.status);
+}
+async function runHermes(i, prompt){
+  const a=AGENTS[i], s=state[i];
+  if(s.status==='working') return log(`${a.name} masih sibuk`);
+  const short=prompt.length>28?prompt.slice(0,28)+'…':prompt;
+  s.result=''; onEvent({agent:i,status:'working',task:short,progress:0});
+  try{
+    const r=await fetch(hermes.url.replace(/\/$/,'')+'/v1/chat/completions',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',...(hermes.key?{Authorization:'Bearer '+hermes.key}:{})},
+      body:JSON.stringify({model:'hermes-agent',stream:true,messages:[
+        {role:'system',content:`Nama kamu ${a.name}, ${a.role} jabatan ${a.dept} di Yuza Group Services. Bos kamu ialah Nazrul. Jawab ringkas dalam Bahasa Melayu.`},
+        {role:'user',content:prompt}]})
+    });
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const rd=r.body.getReader(), dec=new TextDecoder(); let buf='';
+    for(;;){
+      const {done,value}=await rd.read(); if(done)break;
+      buf+=dec.decode(value,{stream:true});
+      const lines=buf.split('\n'); buf=lines.pop();
+      for(const ln of lines){
+        if(!ln.startsWith('data:'))continue;
+        const d=ln.slice(5).trim(); if(!d||d==='[DONE]')continue;
+        try{const t=JSON.parse(d).choices?.[0]?.delta?.content; if(t){s.result+=t;
+          onEvent({agent:i,status:'working',task:short,progress:Math.min(95,s.result.length/8)});}}catch(e){}
+      }
+    }
+    onEvent({agent:i,status:'idle',task:short,progress:100,done:true});
+    showResult(i);
+  }catch(err){
+    onEvent({agent:i,status:'idle',task:'Ralat',progress:0});
+    log(`${a.name} ralat: ${err.message} (semak URL, kunci API & CORS)`);
+  }
+}
+function showResult(i){
+  document.getElementById('result').textContent=state[i].result?`${state[i].name}: ${state[i].result}`:'';
+}
+function setMode(on){
+  hermes.on=on; stopSimulation();
+  if(!on) startSimulation(onEvent);
+  document.getElementById('modeLabel').textContent=on?'Hermes (sebenar)':'Simulasi';
+}
+async function connectHermes(){
+  hermes.url=document.getElementById('hurl').value.trim();
+  hermes.key=document.getElementById('hkey').value.trim();
+  try{
+    await hermesHealth();
+    sessionStorage.setItem('hermes',JSON.stringify({url:hermes.url,key:hermes.key}));
+    setMode(true); log('Disambung ke Hermes ✔');
+  }catch(e){log('Gagal sambung Hermes: '+e.message);}
+}
+function sendTask(){
+  const inp=document.getElementById('prompt'),p=inp.value.trim(),i=+document.getElementById('who').value;
+  if(!p)return;
+  if(!hermes.on) return log('Sambung ke Hermes dulu untuk beri task sebenar');
+  inp.value=''; runHermes(i,p);
+}
+
+// ---- Keadaan ----
+const state = AGENTS.map((a,i)=>({...a,status:'idle',progress:0,task:"Rehat",history:[],
+  x:loungePos(i).x,y:loungePos(i).y,tx:loungePos(i).x,ty:loungePos(i).y}));
+let selected=null, presenting=false, reportShown=false;
+
+function homeTarget(i){
+  const s=state[i];
+  if(i===MGR && presenting) return PODIUM;
+  return s.status==='working' ? {x:DESKS[i].x,y:DESKS[i].y+(i===MGR?32:36)} : loungePos(i);
+}
+function onEvent(e){
+  const s=state[e.agent];
+  s.status=e.status; s.task=e.task; s.progress=e.progress;
+  const t=homeTarget(e.agent); s.tx=t.x; s.ty=t.y;
+  if(e.status==='working'&&e.progress===0) log(`${s.name} mula: ${s.task}`);
+  if(e.done){s.history.push(s.task); log(`${s.name} siap: ${s.task} ✔`);}
+  render();
+}
+function log(m){
+  const l=document.getElementById('log'),d=document.createElement('div');
+  d.textContent=new Date().toLocaleTimeString()+'  '+m;l.prepend(d);
+  while(l.children.length>30)l.lastChild.remove();
+}
+function render(){
+  document.getElementById('list').innerHTML=state.map((s,i)=>`
+    <div class="agent ${selected===i?'sel':''}" onclick="selected=${i};render();showResult(${i})">
+      <b><span class="dot" style="background:${s.color}"></span>${s.name}
+        <span class="sub">${s.role} · ${s.status==='working'?'bekerja':'rehat'}</span></b>
+      <div class="task">${s.status==='working'?s.task:'Rehat di pantri'}</div>
+      <div class="bar"><i style="width:${s.status==='working'?s.progress:0}%"></i></div>
+    </div>`).join('');
+}
+
+// ---- Yusof present kepada Nazrul ----
+function startPresent(){
+  if(presenting) return;
+  presenting=true; reportShown=false;
+  state[MGR].tx=PODIUM.x; state[MGR].ty=PODIUM.y;
+  log('Yusof bersedia untuk present kepada Nazrul…');
+}
+function showReport(){
+  reportShown=true;
+  const row=s=>`
+    <div class="row"><span class="dot" style="background:${s.color};margin-top:6px"></span>
+      <div><b>${s.name}</b> <span class="sub">· ${s.role}</span>
+      <div>${s.status==='working'?'Sedang buat: '+s.task+' ('+Math.round(s.progress)+'%)':'Sedang rehat'}</div>
+      <div>Siap: ${s.history.length} tugasan${s.history.length?' · terakhir "'+s.history[s.history.length-1]+'"':''}</div></div></div>`;
+  const depts=['Design','Pentadbiran','Marketing'];
+  const staff=state.filter((s,i)=>i!==MGR);
+  const total=staff.reduce((n,s)=>n+s.history.length,0);
+  const busy=staff.filter(s=>s.status==='working').length;
+  const r=document.getElementById('report');
+  r.innerHTML=`<h3>Laporan Yusof kepada Nazrul</h3>
+    <div class="sub">${busy} daripada ${staff.length} orang sedang bekerja · ${total} tugasan telah siap</div>`+
+    depts.map(d=>`<h4>Jabatan ${d}</h4>`+staff.filter(s=>s.dept===d).map(row).join('')).join('')+
+    `<button onclick="endPresent()">Terima kasih, Yusof</button>`;
+  r.style.display='block';
+}
+function endPresent(){
+  presenting=false; reportShown=false;
+  document.getElementById('report').style.display='none';
+  const t=homeTarget(MGR); state[MGR].tx=t.x; state[MGR].ty=t.y;
+}
+
+// ---- Lukisan pejabat ----
+const S=2, W=720, H=600, c=document.getElementById('c'), g=c.getContext('2d');
+g.scale(S,S);
+const SANS='system-ui,-apple-system,"Segoe UI",sans-serif';
+function rect(x,y,w,h,col){g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,h);}
+function pill(text,x,y,font,fg,bg){
+  g.font=font;g.textAlign='center';g.textBaseline='middle';
+  const w=g.measureText(text).width+12;
+  g.fillStyle=bg;g.beginPath();g.roundRect(x-w/2,y-10,w,20,6);g.fill();
+  g.fillStyle=fg;g.fillText(text,x,y+1);
+}
+function person(x,y,color,bob){
+  const k=1.5;
+  rect(x-7*k,y-6*k+bob,14*k,13*k,color);
+  rect(x-6*k,y-17*k+bob,12*k,11*k,'#f1d3b3');
+  rect(x-6*k,y-17*k+bob,12*k,4*k,'#3a2a22');
+  rect(x-3.5*k,y-12*k+bob,2*k,2*k,'#222');rect(x+1.5*k,y-12*k+bob,2*k,2*k,'#222');
+  rect(x-6*k,y+7*k+bob,5*k,6*k,'#2c2c3a');rect(x+1*k,y+7*k+bob,5*k,6*k,'#2c2c3a');
+}
+function zone(x,y,w,h,fill,title){
+  rect(x,y,w,h,fill);
+  g.strokeStyle='#5a6192';g.lineWidth=2;g.strokeRect(x,y,w,h);
+  if(title) pill(title,x+w/2,y+14,'700 12px '+SANS,'#dfe4ff','#2d3558');
+}
+function glass(x,y,w,h){
+  g.fillStyle='rgba(150,200,255,.12)';g.fillRect(x,y,w,h);
+  g.strokeStyle='rgba(170,215,255,.55)';g.lineWidth=2;g.strokeRect(x,y,w,h);
+}
+function plant(x,y){
+  rect(x-7,y,14,12,'#8a5a3c');rect(x-10,y-14,20,16,'#3f9a55');rect(x-6,y-22,12,10,'#52b86a');
+}
+function desk(d,working,wide){
+  const w=wide?76:62;
+  rect(d.x-w/2-4,d.y-34,w+8,5,'#2a2a38');                 // kerusi (sandar)
+  rect(d.x-w/2,d.y,w,20,'#8a6849');rect(d.x-w/2,d.y,w,4,'#a98462');
+  rect(d.x-w/2,d.y+20,5,12,'#4a3727');rect(d.x+w/2-5,d.y+20,5,12,'#4a3727');
+  rect(d.x-14,d.y-20,28,19,'#0f1018');rect(d.x-12,d.y-18,24,15,working?'#7cffb0':'#1c2a3a');
+  rect(d.x-4,d.y-1,8,2,'#0f1018');
+  rect(d.x+w/2-16,d.y-6,10,6,'#e7e7ee');                  // kertas
+}
+function draw(time){
+  g.clearRect(0,0,W,H);
+  rect(0,0,W,H,'#20243a');
+  // dinding atas + tingkap + papan nama
+  rect(0,0,W,62,'#1b1e2e');rect(0,62,W,4,'#454b72');
+  for(let i=0;i<5;i++){const wx=22+i*142;rect(wx,10,80,40,'#7fb4e8');rect(wx+38,10,4,40,'#1b1e2e');rect(wx,28,80,3,'#1b1e2e');}
+  pill('YUZA GROUP SERVICES',W/2,30,'800 20px '+SANS,'#ffffff','#2f3b78');
+  rect(W/2-100,44,200,2,'#7c9cff');
+  // jam dinding
+  g.fillStyle='#e8ecff';g.beginPath();g.arc(W/2+170,30,14,0,7);g.fill();
+  g.strokeStyle='#222';g.lineWidth=2;g.beginPath();g.moveTo(W/2+170,30);g.lineTo(W/2+170,21);g.moveTo(W/2+170,30);g.lineTo(W/2+177,33);g.stroke();
+
+  // zon-zon
+  zone(10,72,285,225,'#2a3352','JABATAN DESIGN');
+  zone(300,72,130,225,'#332f4f','PENTADBIRAN');
+  zone(435,72,275,225,'#2b3b4c','JABATAN MARKETING');
+  zone(10,305,200,270,'#3a3047','BILIK GENERAL MANAGER');
+  zone(220,305,265,270,'#30343f','BILIK MESYUARAT');
+  zone(495,305,215,270,'#2f3a31','PANTRI');
+  // dinding kaca antara zon
+  glass(296,72,4,225);glass(430,72,5,225);glass(207,305,6,270);glass(484,305,6,270);
+
+  // dekorasi
+  plant(28,265);plant(282,265);plant(448,265);plant(698,265);
+  rect(310,235,48,40,'#6c7288');rect(312,238,44,16,'#818aa3');rect(312,258,44,14,'#818aa3');   // kabinet fail
+  rect(20,60,0,0,'#000');
+  // pantri: sofa, meja kopi, dispenser
+  rect(515,350,110,26,'#4b3f72');rect(515,340,110,14,'#5c4e8a');
+  rect(650,335,34,56,'#cfd6e6');rect(656,343,22,14,'#7fb4e8');
+  rect(560,395,70,22,'#7a5a42');rect(568,386,10,9,'#fff');
+  plant(528,562);
+
+  // meja kerja
+  DESKS.forEach((d,i)=>desk(d,state[i].status==='working',i===0||i===3||i===MGR));
+  pill('Meja Manager',DESKS[0].x,DESKS[0].y-42,'600 11px '+SANS,'#fff','rgba(0,0,0,.5)');
+  pill('Meja Manager',DESKS[3].x,DESKS[3].y-42,'600 11px '+SANS,'#fff','rgba(0,0,0,.5)');
+  pill('Meja General Manager',DESKS[MGR].x,DESKS[MGR].y-42,'600 11px '+SANS,'#fff','rgba(0,0,0,.5)');
+
+  // bilik mesyuarat: papan, meja panjang, kerusi bos
+  rect(285,335,150,50,'#eef0f8');rect(288,338,144,44,'#fbfcff');rect(355,385,10,8,'#555');
+  g.fillStyle='#4a5280';g.font='700 13px '+SANS;g.textAlign='center';g.textBaseline='middle';
+  g.fillText(presenting?'LAPORAN TUGASAN':'Papan Presentation',360,360);
+  rect(265,475,190,14,'#7a5a42');rect(265,475,190,4,'#a98462');
+  rect(340,505,40,26,'#6a3f4f');rect(336,498,48,10,'#80505f');
+  pill('Nazrul (Bos)',360,552,'700 13px '+SANS,'#fff','rgba(0,0,0,.65)');
+
+  // orang (susun ikut y)
+  const order=state.map((s,i)=>i).sort((a,b)=>state[a].y-state[b].y);
+  order.forEach(i=>{
+    const s=state[i];
+    s.x+=(s.tx-s.x)*0.06; s.y+=(s.ty-s.y)*0.06;
+    const moving=Math.hypot(s.tx-s.x,s.ty-s.y)>2;
+    const bob=moving?Math.sin(time/80+i)*2:(s.status==='working'?Math.sin(time/200+i):0);
+    person(s.x,s.y,s.color,bob);
+    if(selected===i){g.strokeStyle='#fff';g.lineWidth=2;g.strokeRect(s.x-13,s.y-30,26,52);}
+    pill(s.name,s.x,s.y+27,'700 13px '+SANS,'#fff','rgba(0,0,0,.7)');
+    pill(s.role,s.x,s.y+45,'500 11px '+SANS,'#d6dbf5','rgba(0,0,0,.5)');
+    const bubble=(i===MGR&&presenting)?(reportShown?'Ini laporan saya':'Sebentar ya…'):(s.status==='working'?s.task:null);
+    if(bubble){
+      const t=bubble.length>17?bubble.slice(0,17)+'…':bubble;
+      pill(t,s.x,s.y-44,'600 13px '+SANS,'#111','#ffffff');
+    }
+  });
+  if(presenting&&!reportShown&&Math.hypot(state[MGR].tx-state[MGR].x,state[MGR].ty-state[MGR].y)<4) showReport();
+  document.getElementById('clock').textContent=new Date().toLocaleTimeString();
+  requestAnimationFrame(draw);
+}
+document.getElementById('who').innerHTML=AGENTS.map((a,i)=>`<option value="${i}">${a.name} · ${a.role}</option>`).join('');
+document.getElementById('hurl').value=hermes.url; document.getElementById('hkey').value=hermes.key;
+render(); startSimulation(onEvent); requestAnimationFrame(draw);
+</script>
+</body>
+</html>
