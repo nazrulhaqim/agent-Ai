@@ -155,7 +155,14 @@ function showResult(i){
   setTimeout(()=>box.scrollIntoView({block:'nearest',behavior:'smooth'}),50);
   if(!o){ if(s.result) box.textContent=`${s.name}: ${s.result}`; return; }
   const h=document.createElement('div'); h.className='sub'; h.textContent=`${s.name} · ${s.role}`; box.append(h);
-  if(o.kind==='svg'){
+  if(o.kind==='canva'){
+    const t=document.createElement('div'); t.style.marginTop='6px';
+    t.textContent='Design dah dicipta dalam akaun Canva awak.'; box.append(t);
+    const a=document.createElement('a'); a.textContent='Buka design di Canva'; a.href=o.url; a.target='_blank'; a.rel='noopener';
+    a.style.cssText='display:block;margin-top:8px;padding:10px;border-radius:6px;background:var(--acc);color:#0b0e1a;font-weight:700;text-align:center;text-decoration:none';
+    box.append(a);
+  } else if(o.kind==='svg'){
+    if(o.note){const n=document.createElement('div'); n.className='sub'; n.style.marginTop='6px'; n.textContent=o.note; box.append(n);}
     const img=document.createElement('img'); img.alt='Hasil design';
     img.src=URL.createObjectURL(new Blob([o.svg],{type:'image/svg+xml'}));
     img.style.cssText='width:100%;border-radius:6px;background:#fff;margin-top:6px';
@@ -207,10 +214,16 @@ async function runClaudeTask(i,prompt){
   const tick=setInterval(()=>{p=Math.min(90,p+4);onEvent({agent:i,status:'working',task:short,progress:p});},800);
   const who=`Kamu ${a.name}, ${a.role} jabatan ${a.dept} di Yuza Group Services. Bos kamu ialah Nazrul.`;
   try{
-    if(a.dept==='Design'){
+    let canvaDone=false, canvaNote='';
+    if(a.dept==='Design' && mcpApi){
+      try{ const url=await canvaDesign(prompt,a); s.out={kind:'canva',url}; canvaDone=true; }
+      catch(e){ canvaNote=canvaErr(e); log(`${a.name}: ${canvaNote}`); }
+    }
+    if(canvaDone){ /* siap di Canva */ }
+    else if(a.dept==='Design'){
       const {text}=await sampleFn(`${who}\nTugasan: "${prompt}"\nHasilkan SATU reka bentuk sebagai SVG berdiri sendiri: viewBox="0 0 800 600", hanya bentuk dan teks (font-family sans-serif), tiada skrip, tiada imej luar. Teks dalam Bahasa Melayu melainkan diminta lain. Balas dengan kod SVG sahaja.`);
       const svg=cleanSvg(text);
-      s.out=svg?{kind:'svg',svg}:{kind:'text',text};
+      s.out=svg?{kind:'svg',svg,note:canvaNote}:{kind:'text',text};
     } else if(a.dept==='Pentadbiran'){
       const l=await sampleFn.json(`${who}\nTugasan: "${prompt}"\nTulis surat rasmi dalam Bahasa Melayu bagi pihak Yuza Group Services. Balas dengan JSON sahaja: {"penerima": string, "tajuk": string, "isi": string}. "isi" ialah badan surat penuh dari salam pembuka hingga penutup, guna \\n untuk baris baru. Jangan reka alamat atau nombor telefon.`);
       s.out={kind:'letter',penerima:String(l.penerima||''),tajuk:String(l.tajuk||''),isi:String(l.isi||'')};
@@ -223,6 +236,46 @@ async function runClaudeTask(i,prompt){
   clearInterval(tick); s.manual=false;
   onEvent({agent:i,status:'idle',task:short,progress:100,done:ok});
   if(selected===i) showResult(i);
+}
+// ---- Canva: buat design sebenar dalam akaun Canva awak ----
+const CANVA='Canva';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function findCanvaUrl(v,depth=0){            // cari pautan https://...canva.com/... dalam jawapan
+  if(depth>6||v==null) return '';
+  if(typeof v==='string') return /^https:\/\/([\w-]+\.)?canva\.(com|link)\//.test(v)?v:'';
+  if(typeof v==='object') for(const k of Object.keys(v)){const u=findCanvaUrl(v[k],depth+1); if(u) return u;}
+  return '';
+}
+async function canvaDesign(prompt,a){
+  let brand='';
+  try{const r=await mcpApi.callTool(CANVA,'list-brand-kits',{limit:1,user_intent:'Cari Brand Kit untuk design Yuza Group Services'});
+      brand=(r.payload&&r.payload.items&&r.payload.items[0]&&r.payload.items[0].id)||'';}catch(e){}
+  const input={brief:`Design untuk Yuza Group Services. Tugasan daripada Bos Nazrul: ${prompt}. Teks dalam Bahasa Melayu melainkan diminta lain.`,
+               user_intent:`${a.name} (${a.role}) menyiapkan design untuk Yuza Group Services`};
+  if(brand) input.brand_kit_id=brand;
+  const start=(await mcpApi.callTool(CANVA,'create-design',input)).payload||{};
+  const early=findCanvaUrl(start);
+  let job=start.job_id, token=start.continuation_token;
+  if(!job||!token){ if(early) return early; throw {code:'bad_response'}; }
+  const deadline=Date.now()+240000;
+  while(Date.now()<deadline){
+    await sleep(Math.min(15,Math.max(1,Number(start.polling_policy&&start.polling_policy.wait_seconds)||3))*1000);
+    const r=(await mcpApi.callTool(CANVA,'get-create-design-async-job',{job_id:job,continuation_token:token,user_intent:'Semak sama ada design dah siap'})).payload||{};
+    token=r.continuation_token||token;
+    if(r.polling_policy) start.polling_policy=r.polling_policy;
+    const st=String(r.status||'').toLowerCase();
+    if(/fail|error/.test(st)) throw {code:'canva_failed'};
+    const url=findCanvaUrl(r.design||r);
+    if(url && (r.design||/success|complete|done/.test(st))) return url;
+  }
+  throw {code:'canva_timeout'};
+}
+function canvaErr(e){
+  const c=e&&e.code;
+  if(c==='server_not_connected'||c==='needs_reauth') return 'Canva belum disambungkan (claude.ai → Settings → Connectors), jadi saya guna gambar SVG.';
+  if(c==='not_in_manifest'||c==='approval_required') return 'Awak belum benarkan halaman ni guna Canva, jadi saya guna gambar SVG. Hantar semula tugasan dan tekan Allow.';
+  if(c==='canva_timeout') return 'Canva ambil masa terlalu lama, jadi saya guna gambar SVG. Semak akaun Canva awak, mungkin design masih siap.';
+  return 'Canva tak dapat siapkan design'+(c?` (${c})`:'')+', jadi saya guna gambar SVG.';
 }
 async function saveLetter(o,name){
   const msg=document.getElementById('sheetMsg');
